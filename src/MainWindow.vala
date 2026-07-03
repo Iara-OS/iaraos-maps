@@ -28,8 +28,11 @@ public class Maps.MainWindow : Adw.ApplicationWindow {
     private Gtk.Button current_location;
     private Gtk.Spinner spinner;
     private Gtk.SearchEntry search_entry;
+    private Gtk.Button search_placeholder_button;
+    private Adw.StatusPage search_placeholder;
     private Gtk.Popover search_res_popover;
     private MapWidget map_widget;
+    private bool search_failed = false;
 
     construct {
         title = _("Maps");
@@ -53,13 +56,19 @@ public class Maps.MainWindow : Adw.ApplicationWindow {
             child = search_entry
         };
 
-        var search_placeholder = new Adw.StatusPage () {
-            title = _("No Results Found"),
-            description = _("Try a different search"),
+        search_placeholder_button = new Gtk.Button () {
+            halign = CENTER
+        };
+        search_placeholder_button.add_css_class ("suggested-action");
+        search_placeholder_button.clicked.connect (on_search_placeholder_button_clicked);
+
+        search_placeholder = new Adw.StatusPage () {
+            child = search_placeholder_button,
             icon_name = "edit-find-symbolic",
             margin_start = 12,
             margin_end = 12
         };
+        show_no_search_results_placeholder ();
 
         var list_factory = new Gtk.SignalListItemFactory ();
         list_factory.setup.connect (setup_factory);
@@ -319,6 +328,8 @@ public class Maps.MainWindow : Adw.ApplicationWindow {
     }
 
     private async void search_location (string term, ListStore res) {
+        search_failed = false;
+        show_no_search_results_placeholder ();
         busy_start (BusyReason.SEARCHING);
 
         yield compute_location (term, res);
@@ -342,7 +353,11 @@ public class Maps.MainWindow : Adw.ApplicationWindow {
         var places = new List<Geocode.Place> ();
         try {
             places = yield forward.search_async (search_cancellable);
+        } catch (IOError.CANCELLED error) {
+            return;
         } catch (Error error) {
+            search_failed = true;
+            show_search_error_placeholder ();
             warning (error.message);
             return;
         }
@@ -350,6 +365,30 @@ public class Maps.MainWindow : Adw.ApplicationWindow {
         foreach (unowned var place in places) {
             loc_store.append (place);
         }
+    }
+
+    private void show_no_search_results_placeholder () {
+        search_placeholder.title = _("No Results Found");
+        search_placeholder.description = _("Check the spelling or search for a city, address, or landmark.");
+        search_placeholder_button.label = _("Edit Search");
+    }
+
+    private void show_search_error_placeholder () {
+        search_placeholder.title = _("Couldn't Search Maps");
+        search_placeholder.description = _("Check your internet connection, then try again.");
+        search_placeholder_button.label = _("Try Again");
+    }
+
+    private void on_search_placeholder_button_clicked () {
+        search_entry.grab_focus ();
+
+        if (search_failed && search_entry.text != "") {
+            search_res_popover.popup ();
+            search_location.begin (search_entry.text, location_store);
+            return;
+        }
+
+        search_entry.select_region (0, -1);
     }
 
     private void setup_factory (Object object) {
